@@ -1,19 +1,20 @@
 import { createButterflyAtlas } from './butterfly-atlas.js';
 import { buildGiantButterflySwarm } from './giant-butterfly.js';
+import { buildReshuGreetingTargets } from './reshu-greeting.js';
 import { EnchantedGarden } from './garden.js';
 import { ButterflySoundscape } from './audio.js';
 
 const TIMELINE = {
-  duration: 34.0,
+  duration: 21.0,
   gatherStart: 4.5,
   spiralStart: 9.0,
   formStart: 14.5,
-  flightStart: 20.5,
-  releaseStart: 27.5,
+  interactiveReady: 20.2,
 };
 
 // =========================================================================
-// GLSL SHADERS — THOUSANDS OF TINY 3D BUTTERFLIES -> ONE GIANT BUTTERFLY
+// GLSL SHADERS — THOUSANDS OF TINY 3D BUTTERFLIES
+//   Giant Butterfly <-> "Happy New Year, Reshu 💖🦋✨" <-> Giant Butterfly
 // =========================================================================
 const BFLY_VERT = `#version 300 es
 precision highp float;
@@ -26,8 +27,10 @@ layout(location = 1) in vec2 aQuadUv;
 layout(location = 2) in vec3 aTarget;
 layout(location = 3) in vec3 aStart;
 layout(location = 4) in vec3 aColor;
-layout(location = 5) in vec4 aProps;  // size, angle, role, species
-layout(location = 6) in vec3 aTiming; // delay, phase, shimmer
+layout(location = 5) in vec4 aProps;       // size, angle, role, species
+layout(location = 6) in vec3 aTiming;      // delay, phase, shimmer
+layout(location = 7) in vec3 aTextTarget;  // exact butterfly-letter position
+layout(location = 8) in vec3 aTextColor;   // emerald, pink, lavender & gold palette
 
 uniform mat4 uViewProj;
 uniform float uTime;
@@ -35,7 +38,12 @@ uniform float uFlapRate;
 uniform vec2 uGiantOffset;
 uniform float uGiantScale;
 uniform float uGiantBank;
-uniform vec3 uRipplePos; // x, y, strength
+uniform float uHover;         // 0..1 gentle glow & flutter boost when hovered/touched
+uniform float uMorph;         // 0 = Giant Butterfly, 1 = "Happy New Year, Reshu 💖🦋✨"
+uniform float uMorphSwirl;    // 0..1 outward burst + swirling vortex during transition
+uniform float uTextScale;     // responsive fit so greeting always reads crisply on mobile & desktop
+uniform float uIsLetterFlag;  // unused placeholder not needed (derived from role/text pos)
+uniform vec3 uRipplePos;      // x, y, strength
 uniform float uRippleRadius;
 
 out vec2 vUv;
@@ -43,8 +51,7 @@ out vec3 vColor;
 out float vAlpha;
 out float vShimmer;
 out float vWingTilt;
-out float vIsRelease;
-out float vRole;
+out float vGlowBoost;
 
 vec3 curlOffset(vec3 p, float t, float seed) {
   return vec3(
@@ -74,7 +81,7 @@ float easeOutCubic(float t) {
 void main() {
   float size = aProps.x;
   float targetAngle = aProps.y;
-  float role = aProps.z; // 0=forewing, 1=hindwing, 2=body/antennae, 3=companion, 4=release burst!
+  float role = aProps.z; // 0=forewing, 1=hindwing, 2=body/antennae, 3=companion, 4=release/letter pool
   float species = aProps.w;
   float delay = aTiming.x;
   float phase = aTiming.y;
@@ -92,14 +99,11 @@ void main() {
     cos(uTime * (freeSpeed * 0.8) + phase * 1.3) * 0.34,
     sin(uTime * (freeSpeed * 0.7) + phase * 2.7) * 0.42
   );
-  // Subtle garden floor lift so butterflies hover gracefully above blossoms
   freePos.y = max(freePos.y, -1.08 + 0.12 * sin(uTime * 1.5 + phase));
 
   // --- Act II & III (4.5..14.5s): Gathering call into a magnificent swirling 3D spiral! ---
   float toGather = smoothstep(4.2, 9.2, uTime);
   float spiralSpin = uTime * (1.25 + 0.35 * fract(phase * 2.3)) + delay * 6.2831;
-  float rBase = max(0.32, length(aStart.xz) * 0.52);
-  // Tapered towering double-helix spiral vortex above the flower garden
   float ribbon = fract(phase * 1.7) > 0.5 ? 0.0 : 3.14159;
   float vortexY = -0.82 + 1.85 * delay + sin(uTime * 1.1 + phase) * 0.18;
   float vortexR = mix(0.45, 1.58, sin(clamp(delay, 0.0, 1.0) * 3.14159)) * (0.85 + 0.15 * sin(uTime * 1.4 + phase));
@@ -111,127 +115,150 @@ void main() {
   spiralPos += curlOffset(spiralPos, uTime * 0.85, phase) * 0.18;
   vec3 preFormPos = mix(freePos, spiralPos, easeInOutCubic(toGather));
 
-  // --- Act IV (14.5..20.5s): Gradual arrangement into the Giant Butterfly! ---
-  float fStart = 13.8 + delay * 3.6;
+  // --- Act IV (14.5..20.2s): Formation into the EXACT Giant Butterfly ---
+  float fStart = 13.8 + delay * 3.4;
   float settle = clamp((uTime - fStart) / 3.0, 0.0, 1.0);
   float settleEase = easeInOutCubic(settle);
 
-  // --- HIERARCHICAL GIANT 3D WING FLAPPING (Left & Right wings hinge along central spine X=0!) ---
+  // --- HIERARCHICAL GIANT 3D WING FLAPPING (hinged along central spine X=0) ---
   vec3 formedPos = aTarget;
-  float giantFlap = sin(uTime * uFlapRate) * 0.54;
-  float wingStrength = smoothstep(16.5, 21.0, uTime);
-  // Gentle calm breathing while forming, majestic sweeping flaps once formed & flying!
+  float hoverFlapBoost = 1.0 + uHover * 0.42;
+  float giantFlap = sin(uTime * uFlapRate * hoverFlapBoost) * (0.52 + uHover * 0.10);
+  float wingStrength = smoothstep(16.5, 20.2, uTime);
   float flapMacroAmt = mix(0.18, 1.0, wingStrength);
   if (!isBody && isGiantPart) {
     float wingDist = abs(aTarget.x);
-    float wingLag = wingDist * wingDist * 0.18 * cos(uTime * uFlapRate);
+    float wingLag = wingDist * wingDist * 0.18 * cos(uTime * uFlapRate * hoverFlapBoost);
     float macroAng = (giantFlap - wingLag) * flapMacroAmt;
     float side = aTarget.x >= 0.0 ? 1.0 : -1.0;
     formedPos.x = side * wingDist * cos(macroAng);
     formedPos.z = wingDist * sin(macroAng) + aTarget.z * cos(macroAng * 0.45);
-    // Subtle organic wave along trailing hindwing edge
     if (role > 0.5) {
-      formedPos.y += sin(uTime * uFlapRate * 1.0 - wingDist * 1.2) * 0.025 * wingStrength;
+      formedPos.y += sin(uTime * uFlapRate - wingDist * 1.2) * 0.025 * wingStrength;
     }
   } else if (isBody) {
-    // Realistic aerodynamic lift: body rises slightly on the wing downstroke!
-    formedPos.y -= sin(uTime * uFlapRate) * 0.032 * wingStrength;
+    formedPos.y -= sin(uTime * uFlapRate * hoverFlapBoost) * 0.032 * wingStrength;
   }
 
-  // Apply gentle graceful banking tilt + gliding flight offset above the flower garden
   formedPos *= uGiantScale;
   formedPos.xy = rot2(uGiantBank) * formedPos.xy;
   formedPos.x += uGiantOffset.x;
   formedPos.y += uGiantOffset.y;
 
-  // Curved flight path into giant butterfly formation
-  vec3 pos = mix(preFormPos, formedPos, settleEase);
+  vec3 giantOrPre = mix(preFormPos, formedPos, settleEase);
   float midArc = sin(settleEase * 3.14159);
-  pos += vec3(cos(phase * 2.0) * 0.25, sin(phase * 1.7) * 0.18 + 0.12, 0.35 * sin(phase)) * midArc;
+  giantOrPre += vec3(cos(phase * 2.0) * 0.25, sin(phase * 1.7) * 0.18 + 0.12, 0.35 * sin(phase)) * midArc;
 
-  // --- Companion butterflies playfully orbiting around & behind the giant butterfly ---
+  // Companion butterflies playfully orbiting around & behind the giant butterfly
   if (isCompanion) {
     float orbT = uTime * (0.28 + 0.24 * fract(phase * 4.1)) + phase;
     float orbR = length(aTarget.xz) * (0.85 + 0.22 * sin(uTime * 0.55 + phase));
     vec3 orbPos = vec3(
-      cos(orbT) * orbR * 1.15 + uGiantOffset.x * 0.6,
-      aTarget.y + sin(uTime * 0.72 + phase * 1.8) * 0.28 + uGiantOffset.y * 0.5,
-      sin(orbT) * orbR * 0.68 - 0.32
+      cos(orbT) * orbR * 1.15 + uGiantOffset.x * 0.5,
+      aTarget.y + sin(uTime * 0.72 + phase * 1.8) * 0.28 + uGiantOffset.y * 0.4,
+      sin(orbT) * orbR * 0.68 - 0.34
     );
-    pos = mix(preFormPos, orbPos, smoothstep(13.0, 19.5, uTime));
+    giantOrPre = mix(preFormPos, orbPos, smoothstep(13.0, 19.5, uTime));
   }
 
-  // --- Act VI (27.5s+): Release THOUSANDS of tiny glowing butterflies upward into the starry sky! ---
-  float releaseT = 0.0;
-  if (isRelease) {
-    float rStart = 27.2 + delay * 2.6;
-    releaseT = clamp((uTime - rStart) / 6.2, 0.0, 1.0);
-    float rEase = easeOutCubic(releaseT);
-    // Start lightly nestled inside/behind the giant butterfly, then erupt gracefully skyward!
-    vec3 launchOrigin = formedPos;
-    float spreadAng = phase * 3.7 + delay * 6.2831;
-    vec3 burstVel = vec3(
-      cos(spreadAng) * (1.1 + 1.85 * fract(phase * 2.9)),
-      1.15 + 2.15 * fract(phase * 1.9 + 0.3),
-      sin(spreadAng) * (0.9 + 1.3 * fract(phase * 3.3)) - 0.25
+  // Release pool butterflies shimmer softly as subtle golden aura sparks when in Giant Butterfly state
+  if (isRelease && uMorph < 0.02 && uMorphSwirl < 0.02) {
+    float orbT = uTime * (0.35 + 0.3 * fract(phase * 3.3)) + phase * 2.0;
+    vec3 halo = formedPos + vec3(
+      cos(orbT) * (0.85 + 0.9 * fract(phase * 2.1)),
+      sin(orbT * 0.8 + phase) * 0.75,
+      -0.45 - 0.4 * fract(phase * 1.7)
     );
-    vec3 burstPos = launchOrigin + burstVel * rEase + curlOffset(launchOrigin, uTime * 1.1, phase) * 0.28 * rEase;
-    pos = mix(pos, burstPos, smoothstep(0.0, 0.14, releaseT));
+    giantOrPre = mix(preFormPos, halo, smoothstep(13.5, 19.8, uTime));
   }
 
-  // --- Interactive click shimmer ripple ---
+  // --- STAGE 2 & STAGE 3: SMOOTH BUTTERFLY <-> "Happy New Year, Reshu 💖🦋✨" MORPH ---
+  vec3 letterPos = aTextTarget * uTextScale;
+  letterPos.y += 0.12; // gently lifted above lower invitation pill!
+  // Living delicate breathing flutter on the formed greeting so letters stay crystal-clear & readable
+  bool isTextCore = aTextTarget.z > 0.0;
+  float letterSway = isTextCore ? 0.005 : 0.065;
+  letterPos.x += sin(uTime * 1.35 + phase) * letterSway;
+  letterPos.y += cos(uTime * 1.15 + phase * 1.2) * letterSway;
+  if (!isTextCore) {
+    // Frame halo gently drifts around the greeting
+    float hSpin = uTime * 0.16 + phase * 0.05;
+    letterPos.xy = rot2(sin(hSpin) * 0.06) * letterPos.xy;
+  }
+
+  // Blend smoothly from Giant Butterfly -> Outward Burst & Swirl -> Readable Greeting (and back!)
+  float localMorph = clamp((uMorph - delay * 0.28) / 0.72, 0.0, 1.0);
+  float morphEase = easeInOutCubic(localMorph);
+  vec3 pos = mix(giantOrPre, letterPos, morphEase);
+
+  // Cinematic outward burst & luminous vortex swirl during BOTH transitions (Stage 2 & Stage 3!)
+  if (uMorphSwirl > 0.001) {
+    float burstAng = phase * 3.1 + delay * 6.2831;
+    float swirlAng = burstAng + uMorphSwirl * 3.8 + uTime * 1.6;
+    float rBurst = (0.75 + 1.45 * fract(phase * 2.7)) * uMorphSwirl;
+    vec3 burstSwirl = vec3(
+      cos(swirlAng) * rBurst * 1.35,
+      sin(swirlAng * 0.85) * rBurst * 0.82 + sin(phase * 2.1) * 0.35 * uMorphSwirl,
+      sin(swirlAng) * rBurst * 0.75 + 0.18 * sin(phase)
+    );
+    burstSwirl += curlOffset(pos, uTime * 1.25, phase) * 0.36 * uMorphSwirl;
+    pos = mix(pos, burstSwirl, easeInOutCubic(min(1.0, uMorphSwirl * 1.15)));
+  }
+
+  // --- Interactive click/hover shimmer ripple ---
   float rippleAmt = 0.0;
   if (uRipplePos.z > 0.001) {
     vec2 dp = pos.xy - uRipplePos.xy;
     float distR = length(dp);
-    float dr = (distR - uRippleRadius) * 3.6;
+    float dr = (distR - uRippleRadius) * 3.4;
     rippleAmt = exp(-(dr * dr)) * uRipplePos.z;
     vec2 dir = distR > 0.001 ? dp / distR : vec2(0.0, 1.0);
-    pos.xy += dir * rippleAmt * 0.09;
-    pos.z += rippleAmt * 0.18;
+    pos.xy += dir * rippleAmt * (isTextCore && morphEase > 0.7 ? 0.025 : 0.095);
+    pos.z += rippleAmt * 0.16;
   }
 
   // --- Individual miniature butterfly wing flapping ---
-  float indSpeed = isGiantPart ? mix(8.5, 3.8 + 1.8 * fract(phase), settleEase) : (7.0 + 4.0 * fract(phase * 1.9));
+  float indSpeed = isGiantPart ? mix(8.5, 3.8 + 1.8 * fract(phase), settleEase) : (6.8 + 3.6 * fract(phase * 1.9));
+  indSpeed *= (1.0 + uHover * 0.35 * (1.0 - morphEase) + uMorphSwirl * 0.9);
   float indWave = phase + uTime * indSpeed;
-  float indAmp = isGiantPart ? mix(0.95, isBody ? 0.16 : 0.34, settleEase) : 0.96;
-  indAmp = min(1.06, indAmp + rippleAmt * 0.65);
+  float settledAmp = mix(isBody ? 0.16 : 0.34, isTextCore ? 0.22 : 0.65, morphEase);
+  float indAmp = mix(isGiantPart ? mix(0.95, settledAmp, settleEase) : 0.92, 0.98, uMorphSwirl);
+  indAmp = min(1.06, indAmp + rippleAmt * 0.55);
 
   float absX = abs(aQuadPos.x);
   float localWingAng = sin(indWave) * indAmp - 0.12 * (1.0 - absX);
 
-  float flightScale = isGiantPart ? mix(1.32, 1.0, settleEase) : (isRelease ? mix(0.9, 1.45, easeOutCubic(releaseT)) : 1.15);
-  float s = size * flightScale * uGiantScale;
+  // Tune butterfly size crisply for readable letters when formed as "Happy New Year, Reshu 💖🦋✨"!
+  float letterSize = isTextCore ? clamp(0.017 + 0.006 * fract(phase), 0.016, 0.023) * uTextScale : size * 0.85;
+  float giantSize = size * mix(1.28, 1.0, settleEase) * uGiantScale;
+  float s = mix(giantSize, letterSize, morphEase);
+  s *= (1.0 + uMorphSwirl * 0.42 + uHover * 0.08 * (1.0 - morphEase));
+
   vec3 local = vec3(aQuadPos.x * s, aQuadPos.y * s * 0.92, 0.0);
-  // Fold individual tiny wings in 3D around spine!
   local.x = sign(local.x) * abs(local.x) * cos(localWingAng);
   local.z = abs(local.x) * sin(localWingAng);
 
-  // Align butterflies tangentially along flight / giant wing veins
-  float flyAng = atan(preFormPos.y, preFormPos.x + 1e-5) + 1.57;
-  float finalAng = isGiantPart
-    ? mix(flyAng, targetAngle + uGiantBank, easeOutCubic(settleEase))
-    : flyAng + sin(uTime * 1.8 + phase) * 0.45;
+  // Rotation alignment
+  float flyAng = atan(pos.y, pos.x + 1e-5) + 1.57;
+  float giantAng = isGiantPart ? mix(flyAng, targetAngle + uGiantBank, easeOutCubic(settleEase)) : flyAng;
+  float letterAng = isTextCore ? sin(uTime * 1.1 + phase) * 0.22 : (flyAng + uTime * 0.4);
+  float finalAng = mix(giantAng, letterAng, morphEase);
+  if (uMorphSwirl > 0.05) {
+    finalAng = mix(finalAng, flyAng + sin(uTime * 2.4 + phase) * 0.5, uMorphSwirl);
+  }
   local.xy = rot2(finalAng) * local.xy;
 
-  // Match giant butterfly macro tilt softly so wings form a unified cohesive 3D surface!
-  if (!isBody && isGiantPart) {
+  // Match giant wing 3D fold only when in Giant Butterfly state
+  if (!isBody && isGiantPart && morphEase < 0.85) {
     float wingDist = abs(aTarget.x);
-    float wingLag = wingDist * wingDist * 0.18 * cos(uTime * uFlapRate);
-    float macroAng = (giantFlap - wingLag) * flapMacroAmt * 0.72 * settleEase;
+    float wingLag = wingDist * wingDist * 0.18 * cos(uTime * uFlapRate * hoverFlapBoost);
+    float macroAng = (giantFlap - wingLag) * flapMacroAmt * 0.72 * settleEase * (1.0 - morphEase) * (1.0 - uMorphSwirl);
     float side = aTarget.x >= 0.0 ? 1.0 : -1.0;
     float my = side * macroAng;
     float cx = cos(my), sx = sin(my);
     float nx = local.x * cx + local.z * sx;
     float nz = -local.x * sx + local.z * cx;
     local.x = nx;
-    local.z = nz;
-  } else {
-    float pitch = 0.45 * sin(uTime * 1.3 + phase);
-    float cp = cos(pitch), sp = sin(pitch);
-    float ny = local.y * cp - local.z * sp;
-    float nz = local.y * sp + local.z * cp;
-    local.y = ny;
     local.z = nz;
   }
 
@@ -242,22 +269,23 @@ void main() {
   float row = floor(species * 0.5);
   vUv = vec2((col + aQuadUv.x) * 0.5, (row + aQuadUv.y) * 0.5);
 
-  // Enhance jewel luminescence on release burst & golden ripple
-  vec3 c = aColor;
-  if (isRelease && releaseT > 0.0) {
-    c = mix(c, vec3(1.0, 0.92, 0.65), 0.32 * sin(releaseT * 3.14159));
+  // Blend smoothly from exact giant butterfly jewel colors -> Reshu greeting emerald/pink/gold colors!
+  vec3 c = mix(aColor, aTextColor, morphEase);
+  if (uMorphSwirl > 0.02) {
+    c = mix(c, vec3(1.0, 0.90, 0.58), 0.28 * uMorphSwirl * shimmer);
   }
   if (rippleAmt > 0.05) {
-    c = mix(c, vec3(1.0, 0.94, 0.72), rippleAmt * 0.5);
+    c = mix(c, vec3(1.0, 0.94, 0.72), rippleAmt * 0.45);
   }
   vColor = c;
   vShimmer = shimmer;
   vWingTilt = abs(sin(localWingAng));
-  vIsRelease = isRelease ? releaseT : 0.0;
-  vRole = role;
+  vGlowBoost = uHover * (1.0 - morphEase) * 0.55 + uMorphSwirl * 0.70 + (isTextCore ? morphEase * 0.35 : 0.0);
 
-  float alpha = isGiantPart ? 0.96 : (isCompanion ? 0.80 : (isRelease ? mix(0.26, 0.98, smoothstep(0.0, 0.14, releaseT)) * (1.0 - smoothstep(0.76, 1.0, releaseT)) : 0.85));
-  if (isRelease && uTime < 15.0) alpha = 0.72; // part of free garden swarm & spiral!
+  float baseAlpha = isGiantPart ? 0.96 : (isCompanion ? 0.76 : (isRelease ? 0.56 : 0.85));
+  float textAlpha = isTextCore ? 0.98 : 0.46;
+  float alpha = mix(baseAlpha, textAlpha, morphEase);
+  alpha = mix(alpha, 0.94, uMorphSwirl);
   vAlpha = alpha * smoothstep(0.0, 1.2, uTime);
 }`;
 
@@ -269,8 +297,7 @@ in vec3 vColor;
 in float vAlpha;
 in float vShimmer;
 in float vWingTilt;
-in float vIsRelease;
-in float vRole;
+in float vGlowBoost;
 
 uniform sampler2D uAtlas;
 uniform float uTime;
@@ -281,21 +308,13 @@ void main() {
   vec4 tex = texture(uAtlas, vUv);
   if (tex.a < 0.08) discard;
 
-  vec3 col = vColor * mix(tex.rgb, vec3(1.0), 0.18);
+  vec3 col = vColor * mix(tex.rgb, vec3(1.0), 0.24);
+  col *= mix(0.86, 1.10, smoothstep(0.08, 0.68, tex.a));
 
-  // Subtle wing-edge depth bevel shading for physical 3D relief
-  col *= mix(0.84, 1.08, smoothstep(0.08, 0.68, tex.a));
-
-  // Iridescent jewel sheen & golden sparkle across flapping wings
   float sWave = max(0.0001, 0.5 + 0.5 * sin(uTime * 3.2 + vShimmer * 20.0 + vUv.x * 18.0));
-  float glint = pow(sWave, 7.0) * vShimmer;
+  float glint = pow(sWave, 7.0) * (vShimmer + vGlowBoost * 0.5);
   float tiltFlash = pow(max(0.0001, vWingTilt), 1.8) * 0.34 * vShimmer;
-  col += mix(vColor, vec3(1.0, 0.92, 0.62), 0.6) * (glint * 0.45 + tiltFlash);
-
-  // Extra radiant glow on Act VI release butterflies
-  if (vIsRelease > 0.01 && vIsRelease < 0.95) {
-    col += vec3(1.0, 0.88, 0.54) * 0.25;
-  }
+  col += mix(vColor, vec3(1.0, 0.92, 0.62), 0.62) * (glint * 0.42 + tiltFlash + vGlowBoost * 0.20);
 
   outColor = vec4(clamp(col, 0.0, 1.0), tex.a * vAlpha);
 }`;
@@ -372,7 +391,6 @@ function createProgram(gl, vsSrc, fsSrc) {
 }
 
 function buildButterflyMesh() {
-  // 2-quad (4-triangle) hinged mesh for realistic 3D wing flapping at silky 60 FPS
   const positions = new Float32Array([
     -1,  1, 0,   0,  1, 0,   1,  1, 0,
     -1, -1, 0,   0, -1, 0,   1, -1, 0,
@@ -390,9 +408,11 @@ function buildButterflyMesh() {
 
 class GiantButterflyApp {
   constructor() {
+    this.stageEl = document.getElementById('stage');
     this.canvas = document.getElementById('gl-canvas');
     this.loader = document.getElementById('loader');
-    this.wishEl = document.getElementById('wish-overlay');
+    this.invite1 = document.getElementById('invite-stage1');
+    this.invite3 = document.getElementById('invite-stage3');
     this.chapterLabel = document.getElementById('chapter-label');
     this.chapterDot = document.getElementById('chapter-dot');
     this.timelineEl = document.getElementById('timeline');
@@ -404,6 +424,7 @@ class GiantButterflyApp {
     this.btnSound = document.getElementById('btn-sound');
     this.btnFullscreen = document.getElementById('btn-fullscreen');
     this.btnFlap = document.getElementById('btn-flap');
+    this.btnGreetingJump = document.getElementById('btn-greeting-jump');
     this.countBadge = document.getElementById('particle-count');
     this.enterOverlay = document.getElementById('enter-overlay');
     this.btnEnter = document.getElementById('btn-enter');
@@ -415,8 +436,9 @@ class GiantButterflyApp {
     this.mwIconVol = document.getElementById('mw-icon-vol');
     this.mwIconMuted = document.getElementById('mw-icon-muted');
     this.mwVolume = document.getElementById('mw-volume');
+
     this.sound = new ButterflySoundscape('assets/music.mp3');
-    this.sound.preload(); // Quietly preload exact uploaded audio (no autoplay!)
+    this.sound.preload();
     this.entered = false;
 
     this.gl = this.canvas.getContext('webgl2', {
@@ -435,9 +457,18 @@ class GiantButterflyApp {
     this.lastFrame = performance.now();
     this.mouseTarget = { x: 0, y: 0 };
     this.mouseCur = { x: 0, y: 0 };
+    this.hoverTarget = 0;
+    this.hoverCur = 0;
     this.ripple = { x: 0, y: 0, strength: 0, radius: 0 };
     this.hudTimer = null;
     this.isScrubbing = false;
+
+    // Interactive 3-stage finale state machine (strict lock prevents double-click interruption!)
+    // 'intro' -> 'idle_butterfly' -> 'to_greeting' -> 'greeting_hold' -> 'to_butterfly' -> 'recreated_butterfly'
+    this.finaleState = 'intro';
+    this.stateElapsed = 0.0;
+    this.morph = 0.0;
+    this.morphSwirl = 0.0;
 
     this.flapModes = [
       { label: 'Wings: Majestic', rate: 1.55 },
@@ -451,19 +482,16 @@ class GiantButterflyApp {
 
   _init() {
     const gl = this.gl;
-
-    // Build enchanted twilight flower garden renderer
     this.garden = new EnchantedGarden(gl);
 
-    // Build procedural giant butterfly swarm (100% tiny colorful butterflies, zero photos!)
+    // Build exact existing Giant Butterfly swarm (unchanged shape, colors & quality!)
     const swarm = buildGiantButterflySwarm();
+    const greeting = buildReshuGreetingTargets(swarm.data, swarm.total, swarm.strideFloats);
     this.totalInstances = swarm.total;
     this.countBadge.textContent = `${swarm.total.toLocaleString()} butterflies`;
 
-    // Compile butterfly swarm program
     this.bflyProg = createProgram(gl, BFLY_VERT, BFLY_FRAG);
 
-    // Upload high-res 4-species butterfly wing atlas
     const atlasCanvas = createButterflyAtlas();
     this.atlasTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
@@ -475,7 +503,6 @@ class GiantButterflyApp {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-    // Setup instanced butterfly VAO
     const mesh = buildButterflyMesh();
     this.indexCount = mesh.indices.length;
     this.bflyVao = gl.createVertexArray();
@@ -512,6 +539,22 @@ class GiantButterflyApp {
     bindInst(4, 3, 6);  // aColor
     bindInst(5, 4, 9);  // aProps (size, angle, role, species)
     bindInst(6, 3, 13); // aTiming (delay, phase, shimmer)
+
+    // Bind greeting letter target & emerald/pink/gold color buffers
+    const tPosBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, tPosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, greeting.textTargets, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(7);
+    gl.vertexAttribPointer(7, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(7, 1);
+
+    const tColBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, tColBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, greeting.textColors, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(8);
+    gl.vertexAttribPointer(8, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(8, 1);
+
     gl.bindVertexArray(null);
 
     this.uBfly = {
@@ -521,22 +564,44 @@ class GiantButterflyApp {
       giantOff: gl.getUniformLocation(this.bflyProg, 'uGiantOffset'),
       giantScale: gl.getUniformLocation(this.bflyProg, 'uGiantScale'),
       giantBank: gl.getUniformLocation(this.bflyProg, 'uGiantBank'),
+      hover: gl.getUniformLocation(this.bflyProg, 'uHover'),
+      morph: gl.getUniformLocation(this.bflyProg, 'uMorph'),
+      morphSwirl: gl.getUniformLocation(this.bflyProg, 'uMorphSwirl'),
+      textScale: gl.getUniformLocation(this.bflyProg, 'uTextScale'),
       ripplePos: gl.getUniformLocation(this.bflyProg, 'uRipplePos'),
       rippleRad: gl.getUniformLocation(this.bflyProg, 'uRippleRadius'),
       atlas: gl.getUniformLocation(this.bflyProg, 'uAtlas'),
     };
+
+    // Match timeline max cleanly to interactive-ready formation
+    if (this.timelineEl) this.timelineEl.max = String(TIMELINE.duration);
 
     this._bindEvents();
     this._resize();
     this._bumpHud();
 
     const params = new URLSearchParams(window.location.search);
+    if (params.has('t') || params.has('stage')) {
+      this.enterOverlay?.classList.add('hidden');
+      this.entered = true;
+    }
     if (params.has('t')) {
       const tVal = parseFloat(params.get('t'));
       if (!Number.isNaN(tVal)) this.time = Math.max(0, tVal);
-      // Direct timestamp links bypass welcome card visually without autoplaying audio
-      this.enterOverlay?.classList.add('hidden');
-      this.entered = true;
+    }
+    const stageParam = params.get('stage');
+    if (stageParam === 'butterfly') {
+      this.time = TIMELINE.interactiveReady + 0.5;
+      this.finaleState = 'idle_butterfly';
+    } else if (stageParam === 'greeting') {
+      this.time = TIMELINE.interactiveReady + 2.0;
+      this.finaleState = 'greeting_hold';
+      this.stateElapsed = 4.5;
+      this.morph = 1.0;
+    } else if (stageParam === 'recreated') {
+      this.time = TIMELINE.interactiveReady + 2.0;
+      this.finaleState = 'recreated_butterfly';
+      this.morph = 0.0;
     }
     if (params.get('paused') === '1') {
       this.playing = false;
@@ -548,18 +613,16 @@ class GiantButterflyApp {
     requestAnimationFrame((now) => this._tick(now));
   }
 
-  _bindEvents() {
-    window.addEventListener('resize', () => this._resize());
-    window.addEventListener('pointermove', (e) => {
-      this.mouseTarget.x = (e.clientX / window.innerWidth) * 2 - 1;
-      this.mouseTarget.y = (e.clientY / window.innerHeight) * 2 - 1;
-      this._bumpHud();
-    });
+  _triggerInteractiveMagic(clientX, clientY) {
+    // Strictly block accidental double-clicks/taps while a morph transition is running!
+    if (this.finaleState === 'to_greeting' || this.finaleState === 'to_butterfly') {
+      return;
+    }
 
-    this.canvas.addEventListener('click', (e) => {
+    if (clientX != null && clientY != null) {
       const rect = this.canvas.getBoundingClientRect();
-      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+      const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
       const aspect = rect.width / Math.max(1, rect.height);
       const camZ = this._computeCameraZ(aspect);
       const halfH = Math.tan((42 * Math.PI) / 360) * camZ;
@@ -567,7 +630,67 @@ class GiantButterflyApp {
       this.ripple.y = ny * halfH;
       this.ripple.strength = 1.0;
       this.ripple.radius = 0.04;
+    }
+
+    if (this.finaleState === 'idle_butterfly' || this.finaleState === 'recreated_butterfly') {
+      // STAGE 2: Giant Butterfly breaks apart -> swirls -> forms "Happy New Year, Reshu 💖🦋✨"!
+      this.finaleState = 'to_greeting';
+      this.stateElapsed = 0.0;
+      this.sound.syncStage('spiral');
+    } else if (this.finaleState === 'greeting_hold' && this.stateElapsed >= 1.2) {
+      // STAGE 3: Butterfly letters dissolve -> swirl -> recreate the EXACT same giant butterfly!
+      this.finaleState = 'to_butterfly';
+      this.stateElapsed = 0.0;
+      this.sound.syncStage('transition');
+    }
+    this._bumpHud();
+  }
+
+  _bindEvents() {
+    window.addEventListener('resize', () => this._resize());
+
+    window.addEventListener('pointermove', (e) => {
+      const nx = (e.clientX / window.innerWidth) * 2 - 1;
+      const ny = (e.clientY / window.innerHeight) * 2 - 1;
+      this.mouseTarget.x = nx;
+      this.mouseTarget.y = ny;
+      // Detect gentle hover near centre giant butterfly
+      const dist = Math.hypot(nx * 1.1, ny * 1.15);
+      this.hoverTarget = dist < 0.72 ? 1.0 - dist / 0.72 : 0.0;
       this._bumpHud();
+    });
+
+    this.canvas.addEventListener('pointerleave', () => {
+      this.hoverTarget = 0;
+    });
+
+    this.canvas.addEventListener('click', (e) => {
+      if (this.finaleState === 'idle_butterfly' || this.finaleState === 'greeting_hold' || this.finaleState === 'recreated_butterfly') {
+        this._triggerInteractiveMagic(e.clientX, e.clientY);
+      } else {
+        // Regular golden shimmer ripple during intro stages
+        const rect = this.canvas.getBoundingClientRect();
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+        const aspect = rect.width / Math.max(1, rect.height);
+        const camZ = this._computeCameraZ(aspect);
+        const halfH = Math.tan((42 * Math.PI) / 360) * camZ;
+        this.ripple.x = nx * halfH * aspect;
+        this.ripple.y = ny * halfH;
+        this.ripple.strength = 1.0;
+        this.ripple.radius = 0.04;
+      }
+      this._bumpHud();
+    });
+
+    this.invite1?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._triggerInteractiveMagic(window.innerWidth * 0.5, window.innerHeight * 0.48);
+    });
+
+    this.invite3?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._triggerInteractiveMagic(window.innerWidth * 0.5, window.innerHeight * 0.48);
     });
 
     this.btnPlay.addEventListener('click', () => {
@@ -577,6 +700,10 @@ class GiantButterflyApp {
 
     this.btnReplay.addEventListener('click', () => {
       this.time = 0.0;
+      this.finaleState = 'intro';
+      this.stateElapsed = 0.0;
+      this.morph = 0.0;
+      this.morphSwirl = 0.0;
       this.playing = true;
       this._syncPlayIcon();
       this._bumpHud();
@@ -586,10 +713,17 @@ class GiantButterflyApp {
     window.addEventListener('pointerup', () => { this.isScrubbing = false; });
     this.timelineEl.addEventListener('input', () => {
       this.time = parseFloat(this.timelineEl.value);
+      if (this.time < TIMELINE.interactiveReady) {
+        this.finaleState = 'intro';
+        this.morph = 0.0;
+        this.morphSwirl = 0.0;
+      } else {
+        this.finaleState = 'idle_butterfly';
+      }
       this._updateHud();
     });
 
-    // Sync floating glass music widget + bottom Sound button from ONE single audio instance
+    // Music widget synced to ONE single audio instance (never restarts during butterfly morph!)
     const syncMusicUI = (st) => {
       const playingSound = st.isPlaying && !st.isMuted;
       this.musicWidget?.classList.toggle('playing', playingSound);
@@ -611,11 +745,13 @@ class GiantButterflyApp {
     this.sound.onChange(syncMusicUI);
     syncMusicUI(this.sound.getState());
 
-    // Enter Garden button unlocks audio cleanly on desktop & mobile and launches from 0:00!
     this.btnEnter?.addEventListener('click', () => {
       this.entered = true;
       this.enterOverlay?.classList.add('hidden');
       this.time = 0.0;
+      this.finaleState = 'intro';
+      this.morph = 0.0;
+      this.morphSwirl = 0.0;
       this.playing = true;
       this._syncPlayIcon();
       this.sound.syncStage('garden');
@@ -623,10 +759,7 @@ class GiantButterflyApp {
       this._bumpHud();
     });
 
-    this.mwPlay?.addEventListener('click', () => {
-      this.sound.toggle();
-      this._bumpHud();
-    });
+    this.mwPlay?.addEventListener('click', () => { this.sound.toggle(); this._bumpHud(); });
     this.mwMute?.addEventListener('click', () => {
       if (!this.sound.isPlaying && this.sound.isMuted) {
         this.sound.setMuted(false);
@@ -640,11 +773,7 @@ class GiantButterflyApp {
       this.sound.setVolume(parseFloat(this.mwVolume.value));
       this._bumpHud();
     });
-
-    this.btnSound.addEventListener('click', () => {
-      this.sound.toggle();
-      this._bumpHud();
-    });
+    this.btnSound.addEventListener('click', () => { this.sound.toggle(); this._bumpHud(); });
 
     this.btnFullscreen.addEventListener('click', () => {
       if (!document.fullscreenElement) {
@@ -654,13 +783,30 @@ class GiantButterflyApp {
       }
     });
 
-    document.querySelectorAll('.stage-pill').forEach((btn) => {
+    document.querySelectorAll('.stage-pill[data-jump]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.time = parseFloat(btn.dataset.jump);
+        this.finaleState = this.time >= TIMELINE.interactiveReady - 0.5 ? 'idle_butterfly' : 'intro';
+        this.morph = 0.0;
+        this.morphSwirl = 0.0;
+        this.stateElapsed = 0.0;
         this.playing = true;
         this._syncPlayIcon();
         this._bumpHud();
       });
+    });
+
+    this.btnGreetingJump?.addEventListener('click', () => {
+      this.entered = true;
+      this.enterOverlay?.classList.add('hidden');
+      if (this.time < TIMELINE.interactiveReady) {
+        this.time = TIMELINE.interactiveReady + 0.2;
+      }
+      this.finaleState = 'to_greeting';
+      this.stateElapsed = 0.0;
+      this.playing = true;
+      this._syncPlayIcon();
+      this._bumpHud();
     });
 
     this.btnFlap.addEventListener('click', () => {
@@ -675,9 +821,7 @@ class GiantButterflyApp {
         this.playing = !this.playing;
         this._syncPlayIcon();
       } else if (e.key === 'r' || e.key === 'R') {
-        this.time = 0;
-        this.playing = true;
-        this._syncPlayIcon();
+        this.btnReplay.click();
       } else if (e.key === 'f' || e.key === 'F') {
         this.btnFullscreen.click();
       }
@@ -712,8 +856,54 @@ class GiantButterflyApp {
   }
 
   _computeCameraZ(aspect) {
-    // Fit the full sweeping ~2.65-wide giant butterfly cleanly across both landscape & portrait!
     return aspect < 1.1 ? (2.35 / Math.max(0.45, aspect)) : 3.65;
+  }
+
+  _updateFinaleState(dt) {
+    if (this.finaleState === 'intro') {
+      if (this.time >= TIMELINE.interactiveReady) {
+        this.finaleState = 'idle_butterfly';
+        this.stateElapsed = 0.0;
+        this.sound.syncStage('giant');
+      }
+      return;
+    }
+
+    this.stateElapsed += dt;
+
+    if (this.finaleState === 'to_greeting') {
+      // Smooth 6.2s cinematic transition: break apart -> swirl -> gather into "Happy New Year, Reshu 💖🦋✨"!
+      const dur = 6.2;
+      const p = Math.min(1.0, this.stateElapsed / dur);
+      // Outward burst & swirl peaks gracefully at mid-transition (p=0.38)
+      const sEnv = Math.sin(Math.pow(p, 0.85) * Math.PI);
+      this.morphSwirl = Math.max(0, sEnv * sEnv * 0.92);
+      // Morph smoothly over the full arc into exact letter shape
+      this.morph = Math.min(1.0, Math.max(0.0, (p - 0.14) / 0.78));
+
+      if (p >= 1.0) {
+        this.finaleState = 'greeting_hold';
+        this.stateElapsed = 0.0;
+        this.morph = 1.0;
+        this.morphSwirl = 0.0;
+        this.sound.syncStage('release');
+      }
+    } else if (this.finaleState === 'to_butterfly') {
+      // Smooth 6.4s cinematic return: letters dissolve -> swirl -> recreate EXACT giant butterfly!
+      const dur = 6.4;
+      const p = Math.min(1.0, this.stateElapsed / dur);
+      const sEnv = Math.sin(Math.pow(p, 0.85) * Math.PI);
+      this.morphSwirl = Math.max(0, sEnv * sEnv * 0.95);
+      this.morph = 1.0 - Math.min(1.0, Math.max(0.0, (p - 0.14) / 0.78));
+
+      if (p >= 1.0) {
+        this.finaleState = 'recreated_butterfly';
+        this.stateElapsed = 0.0;
+        this.morph = 0.0;
+        this.morphSwirl = 0.0;
+        this.sound.syncStage('giant');
+      }
+    }
   }
 
   _updateHud() {
@@ -727,56 +917,84 @@ class GiantButterflyApp {
 
     let label = 'Enchanted Garden Swarm';
     let color = '#f872b8';
-    let activeJump = '1.0';
     let musicStage = 'garden';
-    if (this.time >= TIMELINE.releaseStart) {
-      label = 'Happy New Year 2027!';
+
+    if (this.finaleState === 'to_greeting') {
+      label = 'Transforming for Reshu…';
       color = '#ffe284';
-      activeJump = '29.0';
+      musicStage = 'spiral';
+    } else if (this.finaleState === 'greeting_hold') {
+      label = 'Happy New Year, Reshu';
+      color = '#ff86c8';
       musicStage = 'release';
-    } else if (this.time >= TIMELINE.flightStart) {
-      label = 'Flight Above the Garden';
-      color = '#3ee0aa';
-      activeJump = '23.5';
-      musicStage = 'flight';
+    } else if (this.finaleState === 'to_butterfly') {
+      label = 'Recreating Giant Butterfly…';
+      color = '#4be6b0';
+      musicStage = 'transition';
+    } else if (this.finaleState === 'idle_butterfly' || this.finaleState === 'recreated_butterfly') {
+      label = this.finaleState === 'recreated_butterfly' ? 'The Magic Lives On' : 'Touch the Butterfly';
+      color = '#b88aff';
+      musicStage = 'giant';
     } else if (this.time >= TIMELINE.formStart) {
       label = 'Giant Butterfly Awakens';
       color = '#b88aff';
-      activeJump = '19.8';
       musicStage = this.time < TIMELINE.formStart + 1.8 ? 'transition' : 'giant';
     } else if (this.time >= TIMELINE.spiralStart) {
       label = 'The Swirling Spiral';
       color = '#6ab8ff';
-      activeJump = '11.2';
       musicStage = 'spiral';
     } else if (this.time >= TIMELINE.gatherStart) {
       label = 'Gathering to the Centre';
       color = '#f6d884';
-      activeJump = '11.2';
       musicStage = 'gather';
     }
-    if (this.entered) {
+
+    if (this.entered && this.finaleState === 'intro') {
       this.sound.syncStage(musicStage);
     }
+
     if (this.chapterLabel.textContent !== label) {
       this.chapterLabel.textContent = label;
       this.chapterDot.style.background = color;
       this.chapterDot.style.boxShadow = `0 0 10px ${color}`;
     }
-    document.querySelectorAll('.stage-pill').forEach((p) => {
-      p.classList.toggle('active', p.dataset.jump === activeJump);
-    });
 
-    this.wishEl.classList.toggle('visible', this.time >= TIMELINE.releaseStart + 0.6);
+    // Show Stage 1 glowing invitation once giant butterfly settles (and hide cleanly during transitions/greeting)
+    const showInvite1 = (this.finaleState === 'idle_butterfly' && this.stateElapsed >= 0.4)
+      || (this.finaleState === 'recreated_butterfly' && this.stateElapsed >= 1.4);
+    this.invite1?.classList.toggle('visible', showInvite1);
+
+    // Show Stage 3 glowing invitation after greeting has been displayed for a few seconds!
+    const showInvite3 = this.finaleState === 'greeting_hold' && this.stateElapsed >= 3.6;
+    this.invite3?.classList.toggle('visible', showInvite3);
+
+    // Update cursor affordance
+    const isInteractive = this.finaleState === 'idle_butterfly'
+      || this.finaleState === 'recreated_butterfly'
+      || (this.finaleState === 'greeting_hold' && this.stateElapsed >= 1.2);
+    const isTrans = this.finaleState === 'to_greeting' || this.finaleState === 'to_butterfly';
+    this.stageEl?.classList.toggle('interactive-ready', isInteractive);
+    this.stageEl?.classList.toggle('transitioning', isTrans);
+
+    // Active stage pill highlight
+    const activeJump = this.time >= TIMELINE.formStart ? '19.8' : (this.time >= TIMELINE.spiralStart ? '11.2' : '1.0');
+    document.querySelectorAll('.stage-pill[data-jump]').forEach((p) => {
+      p.classList.toggle('active', this.finaleState !== 'greeting_hold' && this.finaleState !== 'to_greeting' && p.dataset.jump === activeJump);
+    });
+    this.btnGreetingJump?.classList.toggle('active', this.finaleState === 'greeting_hold' || this.finaleState === 'to_greeting');
   }
 
   _tick(now) {
     const dt = Math.min(0.05, Math.max(0.0, (now - this.lastFrame) * 0.001));
     this.lastFrame = now;
-    if (this.playing && this.entered) this.time += dt;
+    if (this.playing && this.entered) {
+      this.time += dt;
+      this._updateFinaleState(dt);
+    }
 
     this.mouseCur.x += (this.mouseTarget.x - this.mouseCur.x) * Math.min(1, dt * 4.2);
     this.mouseCur.y += (this.mouseTarget.y - this.mouseCur.y) * Math.min(1, dt * 4.2);
+    this.hoverCur += (this.hoverTarget - this.hoverCur) * Math.min(1, dt * 4.5);
 
     if (this.ripple.strength > 0.001) {
       this.ripple.radius += dt * 1.6;
@@ -786,37 +1004,30 @@ class GiantButterflyApp {
     const gl = this.gl;
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
 
-    // --- Giant Butterfly Gentle Flight Arc Above the Flower Garden (Act V) ---
-    const fProg = Math.max(0, Math.min(1, (this.time - TIMELINE.flightStart) / (TIMELINE.releaseStart - TIMELINE.flightStart)));
-    const fEnv = Math.sin(fProg * Math.PI); // smoothly starts at 0, peaks mid-flight, returns cleanly to centre!
-    const glideX = Math.sin(fProg * Math.PI * 2.0) * 0.68 * fEnv;
-    const glideY = (0.14 - 0.34 * Math.sin(fProg * Math.PI)) * fEnv + Math.sin(this.time * 1.2) * 0.04;
-    const bank = -Math.cos(fProg * Math.PI * 2.0) * 0.16 * fEnv;
+    // Gentle living floating hover in the centre of the screen (keeps butterfly poised symmetrically!)
+    const floatX = Math.sin(this.time * 0.42) * 0.08 * (1.0 - this.morph);
+    const floatY = 0.16 + Math.sin(this.time * 1.05) * 0.06 * (1.0 - this.morph);
+    const bank = Math.sin(this.time * 0.48) * 0.05 * (1.0 - this.morph);
+    const gScale = 0.96 + this.hoverCur * 0.04;
 
-    // During Act VI wish reveal, elevate the giant butterfly slightly higher above the golden title card
-    const revealLift = Math.max(0, Math.min(1, (this.time - TIMELINE.releaseStart) / 2.2));
-    const revealEase = revealLift * revealLift * (3 - 2 * revealLift);
-    const gx = glideX;
-    const gy = 0.08 + glideY + revealEase * 0.30;
-    const gScale = 1.0 - revealEase * 0.14;
+    // Responsive greeting scale so "Happy New Year, Reshu 💖🦋✨" reads crisply on iPhone, Android, tablet & desktop!
+    const textScale = aspect < 0.72 ? Math.max(0.54, aspect * 0.86) : (aspect < 1.15 ? 0.82 : 1.0);
+    const formationGlow = Math.max(0, Math.min(1, (this.time - 13.5) / 5.5)) + this.hoverCur * 0.25 + this.morphSwirl * 0.35;
 
-    const formationGlow = Math.max(0, Math.min(1, (this.time - 13.5) / 5.5));
-
-    // Gentle camera parallax
     const camZ = this._computeCameraZ(aspect);
     const eye = [
-      this.mouseCur.x * 0.36 + Math.sin(this.time * 0.18) * 0.10,
-      -this.mouseCur.y * 0.20 + Math.cos(this.time * 0.14) * 0.06,
+      this.mouseCur.x * (0.28 + 0.08 * (1 - this.morph)) + Math.sin(this.time * 0.18) * 0.06,
+      -this.mouseCur.y * 0.16 + Math.cos(this.time * 0.14) * 0.04,
       camZ,
     ];
     const view = mat4LookAt(eye, [0, 0.02, 0], [0, 1, 0]);
     const proj = mat4Perspective((42 * Math.PI) / 180, aspect, 0.1, 30.0);
     const vp = mat4Multiply(proj, view);
 
-    // 1. Render enchanted twilight sky, aurora, flower meadow, dynamic shadow & fireflies
-    this.garden.render(vp, this.time, aspect, [gx, gy], formationGlow, this.dpr || 1);
+    // 1. Existing enchanted twilight flower garden (100% preserved!)
+    this.garden.render(vp, this.time, aspect, [floatX, floatY], Math.min(1.4, formationGlow), this.dpr || 1);
 
-    // 2. Render thousands of 3D jewel butterflies forming ONE giant butterfly!
+    // 2. Thousands of living butterflies forming Giant Butterfly <-> "Happy New Year, Reshu 💖🦋✨"
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.bflyProg);
@@ -827,9 +1038,13 @@ class GiantButterflyApp {
     gl.uniformMatrix4fv(this.uBfly.vp, false, vp);
     gl.uniform1f(this.uBfly.time, this.time);
     gl.uniform1f(this.uBfly.flapRate, this.flapModes[this.flapIdx].rate);
-    gl.uniform2f(this.uBfly.giantOff, gx, gy);
+    gl.uniform2f(this.uBfly.giantOff, floatX, floatY);
     gl.uniform1f(this.uBfly.giantScale, gScale);
     gl.uniform1f(this.uBfly.giantBank, bank);
+    gl.uniform1f(this.uBfly.hover, this.hoverCur);
+    gl.uniform1f(this.uBfly.morph, this.morph);
+    gl.uniform1f(this.uBfly.morphSwirl, this.morphSwirl);
+    gl.uniform1f(this.uBfly.textScale, textScale);
     gl.uniform3f(this.uBfly.ripplePos, this.ripple.x, this.ripple.y, this.ripple.strength);
     gl.uniform1f(this.uBfly.rippleRad, this.ripple.radius);
     gl.drawElementsInstanced(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0, this.totalInstances);
