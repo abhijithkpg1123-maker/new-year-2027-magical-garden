@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#07081a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Happy New Year 2027 — Giant Butterfly Formation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@300;400;500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="stage">
+    <canvas id="gl-canvas"></canvas>
+
+    <!-- Soft atmospheric vignette -->
+    <div id="vignette" aria-hidden="true"></div>
+
+    <!-- Loading shimmer -->
+    <div id="loader">
+      <div class="loader-emblem">
+        <svg viewBox="0 0 80 60" class="loader-butterfly" aria-hidden="true">
+          <path d="M40 32 C28 8, 6 4, 4 20 C2 32, 16 40, 38 35 Z" class="wing-l" />
+          <path d="M40 32 C52 8, 74 4, 76 20 C78 32, 64 40, 42 35 Z" class="wing-r" />
+          <path d="M39 34 C28 40, 14 48, 22 55 C29 59, 38 48, 40 38 Z" class="wing-l-low" />
+          <path d="M41 34 C52 40, 66 48, 58 55 C51 59, 42 48, 40 38 Z" class="wing-r-low" />
+          <line x1="40" y1="22" x2="40" y2="48" stroke="#f5d98a" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+      </div>
+      <p class="loader-text">Awakening the enchanted garden…</p>
+    </div>
+
+    <!-- Act VI New Year 2027 Wish Overlay (symmetrically framed beneath the soaring giant butterfly) -->
+    <section id="wish-overlay" aria-live="polite">
+      <div class="wish-ornament-top" aria-hidden="true">
+        <span class="orn-line"></span>
+        <span class="orn-diamond">✦</span>
+        <span class="orn-line"></span>
+      </div>
+      <h1 class="wish-title">
+        <span class="wish-line-1">HAPPY NEW YEAR 2027! ✨</span>
+      </h1>
+      <p class="wish-quote">
+        “May your dreams take flight and your happiness bloom endlessly.”
+      </p>
+      <div class="wish-ornament-bottom" aria-hidden="true">
+        <span class="orn-line short"></span>
+        <span class="orn-dot"></span>
+        <span class="orn-line short"></span>
+      </div>
+    </section>
+
+    <!-- Chapter badge -->
+    <div id="chapter-badge" class="hud-fade">
+      <span id="chapter-dot"></span>
+      <span id="chapter-label">Enchanted Garden Swarm</span>
+    </div>
+
+    <!-- Enter Garden Welcome Gate (unlocks autoplay cleanly on desktop & mobile!) -->
+    <div id="enter-overlay" role="dialog" aria-modal="true" aria-label="Enter the Enchanted Garden">
+      <div class="enter-card">
+        <div class="enter-emblem" aria-hidden="true">
+          <svg viewBox="0 0 80 60" class="loader-butterfly">
+            <path d="M40 32 C28 8, 6 4, 4 20 C2 32, 16 40, 38 35 Z" class="wing-l" />
+            <path d="M40 32 C52 8, 74 4, 76 20 C78 32, 64 40, 42 35 Z" class="wing-r" />
+            <path d="M39 34 C28 40, 14 48, 22 55 C29 59, 38 48, 40 38 Z" class="wing-l-low" />
+            <path d="M41 34 C52 40, 66 48, 58 55 C51 59, 42 48, 40 38 Z" class="wing-r-low" />
+            <line x1="40" y1="22" x2="40" y2="48" stroke="#f5d98a" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </div>
+        <p class="enter-eyebrow">NEW YEAR 2027</p>
+        <h2 class="enter-heading">An Enchanted Garden Awaits</h2>
+        <p class="enter-sub">Thousands of butterflies &amp; music ready to take flight</p>
+        <button id="btn-enter" class="enter-btn" type="button">
+          <span class="enter-btn-glow" aria-hidden="true"></span>
+          Enter Garden ✨
+        </button>
+      </div>
+    </div>
+
+    <!-- Elegant Floating Glass Music Control -->
+    <aside id="music-widget" aria-label="Background Music Controls">
+      <div class="music-main">
+        <button id="mw-play" class="mw-btn" title="Play / Pause Music" aria-label="Play or Pause Music">
+          <svg id="mw-icon-play" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+            <path d="M7 4.8v14.4L19 12z"></path>
+          </svg>
+          <svg id="mw-icon-pause" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" style="display:none">
+            <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+            <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+          </svg>
+        </button>
+
+        <div id="mw-eq" class="mw-eq" aria-hidden="true" title="Music Visualizer">
+          <span></span><span></span><span></span><span></span>
+        </div>
+
+        <button id="mw-mute" class="mw-btn" title="Mute / Unmute" aria-label="Mute or Unmute">
+          <svg id="mw-icon-vol" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+            <path d="M18.8 5.2a9 9 0 0 1 0 13.6"></path>
+          </svg>
+          <svg id="mw-icon-muted" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="22" y1="9" x2="16" y2="15"></line>
+            <line x1="16" y1="9" x2="22" y2="15"></line>
+          </svg>
+        </button>
+
+        <input id="mw-volume" class="mw-slider" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Music volume" />
+      </div>
+    </aside>
+
+    <!-- Subtle interaction hint -->
+    <div id="interaction-hint" class="hud-fade">
+      Move cursor to drift · Click to send a golden shimmer wave
+    </div>
+
+    <!-- Clean Butterfly Formation Controls -->
+    <nav id="controls" class="hud-fade" aria-label="Butterfly Formation Controls">
+      <div class="controls-top">
+        <button id="btn-play" class="icon-btn" title="Play / Pause (Space)" aria-label="Play or Pause">
+          <svg id="icon-pause" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+            <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+          </svg>
+          <svg id="icon-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="display:none">
+            <path d="M7 4.8v14.4L19 12z"></path>
+          </svg>
+        </button>
+
+        <button id="btn-replay" class="icon-btn" title="Replay Experience (R)" aria-label="Replay">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+        </button>
+
+        <div class="timeline-wrap">
+          <input id="timeline" type="range" min="0" max="34" step="0.02" value="0" aria-label="Timeline scrubber" />
+          <div class="timeline-marks" aria-hidden="true">
+            <span style="left: 13%" title="Gathering Call"></span>
+            <span style="left: 26%" title="Swirling Spiral"></span>
+            <span style="left: 43%" title="Giant Butterfly"></span>
+            <span style="left: 60%" title="Garden Flight"></span>
+            <span style="left: 81%" title="Release & New Year 2027"></span>
+          </div>
+        </div>
+
+        <span id="time-readout">00:00</span>
+
+        <button id="btn-sound" class="pill-btn" title="Toggle Ambient Chimes" aria-label="Toggle Sound">
+          <span id="sound-icon">♪</span> Sound
+        </button>
+
+        <button id="btn-fullscreen" class="icon-btn" title="Fullscreen (F)" aria-label="Fullscreen">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="layers-row" role="group" aria-label="Formation Stages">
+        <span class="layers-caption">FORMATION</span>
+        <button class="stage-pill" data-jump="1.0">Garden</button>
+        <button class="stage-pill" data-jump="11.2">Spiral</button>
+        <button class="stage-pill" data-jump="19.8">Giant Butterfly</button>
+        <button class="stage-pill" data-jump="23.5">Garden Flight</button>
+        <button class="stage-pill" data-jump="29.0">2027 Release</button>
+        <button id="btn-flap" class="layer-pill active" title="Cycle Giant Wing Flap Speed">Wings: Majestic</button>
+        <span id="particle-count" class="count-badge">— butterflies</span>
+      </div>
+    </nav>
+
+    <div id="webgl-error" hidden>
+      <h2>WebGL2 Required</h2>
+      <p>Please open this experience in a modern browser (Chrome, Edge, Firefox, or Safari) with hardware acceleration enabled.</p>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
