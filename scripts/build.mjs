@@ -13,6 +13,7 @@ const filesToCopy = [
   'butterfly-atlas.js',
   'garden.js',
   'giant-butterfly.js',
+  'reshu-greeting.js',
   'assets/music.mp3',
 ];
 
