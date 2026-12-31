@@ -36,7 +36,18 @@
       <p class="loader-text">Awakening the enchanted garden…</p>
     </div>
 
-    <!-- Act VI New Year 2027 Wish Overlay (symmetrically framed beneath the soaring giant butterfly) -->
+    <!-- Stage 1 Interactive Invitation (shown once giant butterfly forms in the centre) -->
+    <button id="invite-stage1" class="magic-invite" type="button" aria-label="Touch the butterfly to reveal your New Year surprise">
+      <span class="invite-lead">Something magical is waiting for you...</span>
+      <span class="invite-cta">Touch the butterfly 🦋</span>
+    </button>
+
+    <!-- Stage 3 Interactive Invitation (shown after butterfly-letter greeting stays visible) -->
+    <button id="invite-stage3" class="magic-invite" type="button" aria-label="Touch the greeting to recreate the giant butterfly">
+      <span class="invite-cta">One more touch for a little more magic... 💗</span>
+    </button>
+
+    <!-- Act VI New Year 2027 Wish Overlay (kept preserved for non-interactive/final state) -->
     <section id="wish-overlay" aria-live="polite">
       <div class="wish-ornament-top" aria-hidden="true">
         <span class="orn-line"></span>
@@ -172,8 +183,7 @@
         <button class="stage-pill" data-jump="1.0">Garden</button>
         <button class="stage-pill" data-jump="11.2">Spiral</button>
         <button class="stage-pill" data-jump="19.8">Giant Butterfly</button>
-        <button class="stage-pill" data-jump="23.5">Garden Flight</button>
-        <button class="stage-pill" data-jump="29.0">2027 Release</button>
+        <button id="btn-greeting-jump" class="stage-pill" type="button">Reshu Surprise</button>
         <button id="btn-flap" class="layer-pill active" title="Cycle Giant Wing Flap Speed">Wings: Majestic</button>
         <span id="particle-count" class="count-badge">— butterflies</span>
       </div>
