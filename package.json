@@ -1,0 +1,14 @@
+{
+  "name": "new-year-2027-magical-garden",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Interactive 3D WebGL2 giant butterfly swarm above an enchanted flower garden for Happy New Year 2027.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "preview": "python -m http.server 8765 --directory dist"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
